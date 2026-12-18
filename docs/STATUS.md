@@ -1,6 +1,6 @@
 # Status
 
-_Last updated: 2026-09-26 (night, US Central)._
+_Last updated: 2026-12-17 (night, US Central)._
 
 ## Released
 
@@ -92,6 +92,15 @@ _Last updated: 2026-09-26 (night, US Central)._
    - **Recovery:** at about 22:22 the user pressed the kettle's Bluetooth/MyBrew button, which started heating (cancelled after 15–20 s). The plugin connected in 3.3 s at 22:22:31. Whether the press or the start of heating cleared it is unknown.
 
    So on this occasion the Pi side was fine and the kettle's BLE was stuck. It supports hypothesis 2, in a new form: the kettle keeps advertising but won't accept a connection. Nothing the plugin can do on its side would get through, because the kettle doesn't answer. Open: what puts it in this state (the evening's drops came before, so possibly the same marginal link), and whether a base unplug also clears it, which would avoid starting a heat.
+
+   **Fourth occurrence, 2026-12-16/17 (the kettle refuses connections for long stretches; an app heat clears it).** After about two and a half months without trouble, the maintainer reported "the last couple of days" of failures. Same plugin (`0.3.0-beta.2`), adapter and placement.
+   - **Numbers** (the container log starts 2026-12-16 06:10): 132 drops on 2026-12-16 and 178 on 2026-12-17 (to 22:57). Worst hours: 34 drops at 16:00 on the 16th, 56 at 08:00 on the 17th. 28 outages of a minute or more ended by themselves, the longest 52 min (17th, to 10:43), 49 min (to 17:29) and 41 min (16th, to 12:52). Two more, 19:50–21:09 and 21:51–22:57 on the 17th, ended only when the outage was cleared by hand (below). **Nights were quiet:** no drops from about 21:00 on the 16th to 07:00 on the 17th. That matches 2026-09-25 (quiet night, bad day).
+   - **Every failed attempt:** `le-connection-abort-by-local` about 1–2 s in, now and then "disconnected during GATT service discovery" or a GATT write timeout. The kettle advertised at -80 to -84 dBm on the Pi throughout (a 30 s scan at about 22:34), the same as in September.
+   - **Ruled out:** the Pi (adapter powered, no USB or Bluetooth kernel errors; a reboot at 19:40 didn't help), the plugin's backoff (child-bridge restarts at 22:39 and 22:50 failed at once), the container and the plugin (three plain `bluetoothctl connect` calls on the host at 22:53–22:54 each showed `Connected: yes` and then failed with the same error), and a kettle power cycle (base unplugged 10 s at about 22:49; the next attempts failed the same way).
+   - **Changed since September, not the cause:** the Homebridge container was recreated 2026-12-12 from a new image (Homebridge 2.5.1, Node 26, Ubuntu 24.04; the host BlueZ connect above fails without it). The host kernel moved to 6.12.115 only at the 19:40 reboot, after the trouble began.
+   - **Recovery:** at about 22:56 the maintainer opened the VeSync app, started Green Tea and force-closed the app. The plugin connected at 22:57:23 (3.6 s), and Coffee on and off from HomeKit at 23:00 worked. The maintainer says the same app step had worked earlier in the week before the link went bad again. With the third occurrence (the kettle's button, which also starts a heat), that's twice a heat start has cleared it, and a power cycle now hasn't.
+   - **Firmware:** the VeSync app shows only "up to date", not the version, so a recent kettle update (R0007V0012 in September) can't be confirmed or ruled out.
+   - **Open:** whether opening the app *without* heating is enough (next occurrence: open the app, start nothing, force-close it, watch the log). Whether it's the kettle or the adapter: the phone next to the Pi's adapter, with VeSync open, separates them (it connects → the kettle is fine and the adapter is suspect). The HCI disconnect reason for these attempts (0x3E in September): btmon no longer runs in the new container (missing `libglib-2.0`), so a capture has to run on the host with sudo. And why days are bad and nights quiet.
 2. ~~**Tile names showed as "Switch", "Switch 2"…**~~ **Fixed:** `f8ff1ac`, confirmed in the Home app 2026-09-24 (Boil, Coffee, Delay Start, Green Tea, Keep Warm, MyBrew, Oolong).
 3. ~~**Too many tiles.**~~ **Fixed:** the user was confused by nine tiles (seven switches inside the kettle's tile). The editable temperature-switch list (FUTURE-WORK §2) replaced the fixed presets: merged in PR #1 and deployed 2026-09-25. The Pi's list is Green Tea, Coffee, Boil.
 4. **Taps while disconnected** were queued, then failed after 45 s. Fixed in `f8ff1ac` (fails fast after the link has been down 15 s), deployed 2026-09-24.
@@ -101,7 +110,7 @@ _Last updated: 2026-09-26 (night, US Central)._
 
 ## Next steps
 
-1. Open issue 1: follow its plan (reconnect logging deployed 2026-09-24; measure drops and their HomeKit impact during normal use, then decide). Keep watching the daily drop rate.
+1. Open issue 1: follow its plan (reconnect logging deployed 2026-09-24; measure drops and their HomeKit impact during normal use, then decide). Keep watching the daily drop rate. Since 2026-12-16 the kettle refuses connections for long stretches (fourth occurrence); next time, try the app without heating, then the phone-next-to-the-adapter test.
 2. Finish the Checkpoint C list. Done 2026-09-25: heat and off via the dial (including retargeting while heating), Keep Warm holding after the heat finished, and a preset switch (Green Tea, from a Home app automation). Still to do: On Base. The Delay Start switch was removed instead of tested (FUTURE-WORK §2).
 3. ~~Install `0.2.0-beta.1` on the Pi from npm.~~ **Done 2026-09-25 22:10** (see "Deployed on the Pi"). Still to check: that the Delay Start tile is gone from the Home app.
 4. ~~Replace `node-ble` (FUTURE-WORK §3b).~~ **Done:** PR #11, released as `0.3.0-beta.1`; ran on the Pi from npm from 2026-09-25 23:42 until the PR #15 build (2026-09-26 08:03).
