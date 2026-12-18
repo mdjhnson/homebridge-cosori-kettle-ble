@@ -186,7 +186,11 @@ function hintFor(err: unknown): string | undefined {
   if (/adapter lookup|No adapter|ServiceUnknown|org\.bluez was not provided/i.test(msg)) {
     return 'BlueZ not reachable. On the host: `systemctl status bluetooth`, `bluetoothctl show`.';
   }
-  if (/not found while scanning|le-connection-abort|Software caused connection abort|BLE connect timed out/i.test(msg)) {
+  if (/le-connection-abort/i.test(msg)) {
+    return 'The kettle is advertising but did not accept the connection: usually Bluetooth interference near the adapter ' +
+      '(keep it away from Wi-Fi routers and USB 3 drives). If it lasts, start a heat from the kettle or the VeSync app, close the app, then retry.';
+  }
+  if (/not found while scanning|Software caused connection abort|BLE connect timed out/i.test(msg)) {
     return 'Kettle not reachable. Make sure it is powered, within range, and the VeSync app is fully closed (the kettle accepts only ONE connection).';
   }
   if (err instanceof InvalidRegistrationKeyError) {
