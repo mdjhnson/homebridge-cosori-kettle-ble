@@ -436,6 +436,70 @@ describe('ConnectionManager logging', () => {
   });
 });
 
+describe('ConnectionManager adapter reset', () => {
+  it('turns the adapter off and on once the kettle has been unreachable that long, then retries at once', async () => {
+    const log = captureLog();
+    const { fake, manager } = setup(kettle(), { log, adapterResetMs: 80, backoff: { initialMs: 10, maxMs: 1_000, jitter: 0 } });
+    fake.connectError = new Error('org.bluez.Error.Failed: le-connection-abort-by-local');
+    let resetAt = 0;
+    fake.onReset = () => {
+      resetAt = Date.now();
+      fake.connectError = undefined;
+    };
+    const started = Date.now();
+    manager.start();
+    await until(() => manager.connected, 3_000);
+    expect(fake.resetCount).toBe(1);
+    expect(resetAt - started).toBeGreaterThanOrEqual(80);
+    // The backoff had grown to hundreds of ms; after the reset the next attempt comes after the initial delay.
+    expect(Date.now() - resetAt).toBeLessThan(150);
+    expect(log.lines).toContainEqual({
+      level: 'warn', message: expect.stringMatching(/^Kettle not reachable for \d+\.\d s: turning the Bluetooth adapter off and on$/),
+    });
+    expect(log.lines).toContainEqual({ level: 'info', message: 'Bluetooth adapter hci0 (00:1A:7D:DA:71:13) is back on; retrying' });
+  });
+
+  it('resets at most once per period while the kettle stays unreachable', async () => {
+    const { fake, manager } = setup(kettle(), { adapterResetMs: 100 });
+    fake.connectError = new Error('le-connection-abort-by-local');
+    const resets: number[] = [];
+    fake.onReset = () => resets.push(Date.now());
+    manager.start();
+    await until(() => resets.length >= 2, 2_000);
+    expect(resets[1]! - resets[0]!).toBeGreaterThanOrEqual(95);
+    expect(fake.connectCount).toBeGreaterThan(4);
+  });
+
+  it('never resets the adapter when the option is off', async () => {
+    const { fake, manager } = setup(kettle());
+    fake.connectError = new Error('le-connection-abort-by-local');
+    manager.start();
+    await new Promise((r) => setTimeout(r, 150));
+    expect(fake.connectCount).toBeGreaterThan(2);
+    expect(fake.resetCount).toBe(0);
+  });
+
+  it('warns and keeps retrying when the reset fails', async () => {
+    const log = captureLog();
+    const { fake, manager } = setup(kettle(), { log, adapterResetMs: 30 });
+    fake.connectError = new Error('le-connection-abort-by-local');
+    fake.resetError = new Error('org.bluez.Error.Busy');
+    manager.start();
+    await until(() => fake.resetCount >= 1);
+    const attempts = fake.connectCount;
+    await until(() => fake.connectCount > attempts + 1);
+    expect(log.lines).toContainEqual({ level: 'warn', message: 'Could not turn the Bluetooth adapter off and on: org.bluez.Error.Busy' });
+  });
+
+  it('does not reset the adapter over a rejected key', async () => {
+    const { fake, manager } = setup(kettle({ helloStatus: 0x01 }), { adapterResetMs: 1 });
+    manager.start();
+    await until(() => manager.registrationKeyRejected);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(fake.resetCount).toBe(0);
+  });
+});
+
 describe('formatDuration', () => {
   it('formats seconds, minutes and hours', () => {
     expect(formatDuration(4_140)).toBe('4.1 s');

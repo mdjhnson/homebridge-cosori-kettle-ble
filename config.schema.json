@@ -124,6 +124,14 @@
         "placeholder": "AA:BB:CC:DD:EE:FF or hci1",
         "description": "Leave empty to use the first adapter. With a USB Bluetooth adapter, enter its MAC address (from `cosori-probe adapters` or `bluetoothctl list` on the host): names like hci1 can change after a reboot, the MAC can't."
       },
+      "adapterResetMinutes": {
+        "title": "Turn the Bluetooth adapter off and on after (minutes unreachable)",
+        "type": "integer",
+        "default": 0,
+        "minimum": 0,
+        "maximum": 1440,
+        "description": "0 = never (default). Some USB adapters get into a state where they can't connect to the kettle until they're turned off and on, while the VeSync app still connects fine. With e.g. 10, the plugin does that after 10 minutes without the kettle, and again every 10 minutes while it stays unreachable. Anything else using this adapter loses Bluetooth for a few seconds each time."
+      },
       "protocolVersion": {
         "title": "Protocol version",
         "type": "string",
@@ -185,7 +193,7 @@
       "title": "Advanced",
       "expandable": true,
       "expanded": false,
-      "items": ["dbusAddress", "adapter", "protocolVersion", "debug"]
+      "items": ["dbusAddress", "adapter", "adapterResetMinutes", "protocolVersion", "debug"]
     }
   ]
 }

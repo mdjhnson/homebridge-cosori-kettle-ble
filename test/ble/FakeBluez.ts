@@ -198,6 +198,15 @@ export class FakeBluez implements Bus {
         this.dropLink();
       }
       return [];
+    case 'Set': {
+      const [iface, name, value] = msg.body as [string, string, Prop];
+      if (!this.objects.get(msg.path)?.[iface]) {
+        throw new DbusError('org.freedesktop.DBus.Error.UnknownObject', `no ${iface} at ${msg.path}`);
+      }
+      // BlueZ applies a power change asynchronously; the transport polls for it.
+      setTimeout(() => this.setProp(msg.path, iface, name, value), 5);
+      return [];
+    }
     case 'ReadValue': {
       const value = this.objects.get(msg.path)?.['org.bluez.GattCharacteristic1']?.Value;
       return roundTrip('ay', [value?.[1] ?? Buffer.alloc(0)]);

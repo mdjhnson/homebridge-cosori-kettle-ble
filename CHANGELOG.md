@@ -4,6 +4,10 @@ All notable changes to this plugin. Versions follow [semver](https://semver.org)
 
 ## Unreleased
 
+### Changes
+
+- **New option: turn the Bluetooth adapter off and on when the kettle stays unreachable.** On one setup, a USB adapter sometimes couldn't connect to the kettle for hours, while the VeSync app connected fine; turning the adapter off and on fixed it. Set `adapterResetMinutes` (*Advanced → Turn the Bluetooth adapter off and on after*) to, say, `10`, and the plugin does that by itself after 10 minutes without the kettle, then at most every 10 minutes until the kettle is back. It's off by default. Anything else using the same adapter loses Bluetooth for a few seconds each time.
+
 ## 0.3.0-beta.2 (2026-09-26)
 
 Published under the `next` dist-tag.

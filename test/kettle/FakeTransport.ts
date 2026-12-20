@@ -18,6 +18,11 @@ export class FakeTransport extends EventEmitter implements KettleTransport {
   /** Thrown by the next write (then cleared), like a GATT write that times out. */
   nextWriteError?: Error;
   connectCount = 0;
+  resetCount = 0;
+  /** Thrown by resetAdapter() while set. */
+  resetError?: Error;
+  /** Runs on each successful resetAdapter(), e.g. to make the next connect succeed. */
+  onReset?: () => void;
   private readonly parser = new FrameParser();
 
   constructor(public respond: Responder = () => undefined) {
@@ -65,6 +70,15 @@ export class FakeTransport extends EventEmitter implements KettleTransport {
 
   async destroy(): Promise<void> {
     this.connected = false;
+  }
+
+  async resetAdapter(): Promise<string> {
+    this.resetCount++;
+    if (this.resetError) {
+      throw this.resetError;
+    }
+    this.onReset?.();
+    return 'hci0 (00:1A:7D:DA:71:13)';
   }
 
   /** Deliver raw bytes as a notification, optionally split into several notifications. */

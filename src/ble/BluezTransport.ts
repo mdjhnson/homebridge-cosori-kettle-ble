@@ -40,6 +40,10 @@ export interface BluezTransportOptions {
   gattTimeoutMs?: number;
   /** GATT write type for FFF2. "auto" prefers write-with-response when the characteristic supports it. */
   writeMode?: WriteMode;
+  /** resetAdapter(): how long the adapter stays off (default 2 s). */
+  adapterOffMs?: number;
+  /** resetAdapter(): how long to wait for BlueZ to report each power change (default 10 s). */
+  adapterPowerTimeoutMs?: number;
   log?: Logger;
   /** Opens the D-Bus connection. Tests pass an in-memory BlueZ. */
   openBus?: BusFactory;
@@ -68,6 +72,20 @@ async function managedObjects(bus: Bus, label = 'BlueZ object list'): Promise<Ma
 async function getProperty(bus: Bus, path: string, iface: string, name: string): Promise<unknown> {
   const body = await bluezCall(bus, path, PROPERTIES_IFACE, 'Get', CALL_TIMEOUT_MS, `read ${name}`, 'ss', [iface, name]);
   return unwrap(body[0]);
+}
+
+/** Set the adapter's Powered property and wait until BlueZ reports the new state. */
+async function setPowered(bus: Bus, adapterPath: string, on: boolean, timeoutMs: number): Promise<void> {
+  const state = on ? 'on' : 'off';
+  await bluezCall(bus, adapterPath, PROPERTIES_IFACE, 'Set', timeoutMs, `power ${state} the adapter`, 'ssv',
+    [ADAPTER_IFACE, 'Powered', variant('b', on)]);
+  const deadline = Date.now() + timeoutMs;
+  while (await getProperty(bus, adapterPath, ADAPTER_IFACE, 'Powered') !== on) {
+    if (Date.now() >= deadline) {
+      throw new Error(`the adapter did not turn ${state} within ${timeoutMs} ms`);
+    }
+    await delay(200);
+  }
 }
 
 function openSession(options: Pick<BluezTransportOptions, 'dbusAddress' | 'openBus'>, log: Logger): Promise<Bus> {
@@ -406,6 +424,28 @@ export class BluezTransport extends EventEmitter implements KettleTransport {
   async disconnect(): Promise<void> {
     this.closing = true;
     await this.cleanup(true);
+  }
+
+  /**
+   * Turn the adapter off and back on through BlueZ (its Powered property), the same as `bluetoothctl
+   * power off` / `power on`. On the maintainer's Pi this ended an outage in which the kettle advertised
+   * and the phone connected to it, but every connection from the USB adapter failed. Power-on is
+   * attempted even when power-off fails, so the adapter is never left off.
+   */
+  async resetAdapter(): Promise<string> {
+    await this.cleanup(true);
+    const bus = await this.getBus();
+    const selection = await lookupAdapter(bus, this.options.adapter);
+    this.noteAdapter(selection);
+    const { adapter } = selection;
+    const timeoutMs = this.options.adapterPowerTimeoutMs ?? 10_000;
+    try {
+      await setPowered(bus, adapter.path, false, timeoutMs);
+      await delay(this.options.adapterOffMs ?? 2_000);
+    } finally {
+      await setPowered(bus, adapter.path, true, timeoutMs);
+    }
+    return formatAdapters([selection]);
   }
 
   async destroy(): Promise<void> {

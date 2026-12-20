@@ -149,6 +149,15 @@ export class KettleClient extends EventEmitter<Events> {
     await this.transport.disconnect();
   }
 
+  /** Power-cycle the transport's Bluetooth adapter (see KettleTransport.resetAdapter). */
+  async resetAdapter(): Promise<string> {
+    if (!this.transport.resetAdapter) {
+      throw new Error('this Bluetooth transport cannot turn its adapter off and on');
+    }
+    await this.disconnect().catch(() => undefined);
+    return this.transport.resetAdapter();
+  }
+
   /** Detach from the transport and release it. */
   async destroy(): Promise<void> {
     await this.disconnect().catch(() => undefined);
