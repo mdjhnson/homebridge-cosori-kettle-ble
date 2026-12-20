@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { AdapterNotFoundError, BluezTransport, type BluezTransportOptions } from '../../src/ble/BluezTransport.js';
 import { DbusError } from '../../src/ble/dbus.js';
-import { ADAPTER_MAC, DEVICE_PATH, FakeBluez, kettleDevice, KETTLE_MAC, RX_PATH, TX_PATH } from './FakeBluez.js';
+import { ADAPTER_MAC, DEVICE_PATH, FakeBluez, kettleDevice, kettleGatt, KETTLE_MAC, RX_PATH, TX_PATH } from './FakeBluez.js';
 
 function setup(fake = new FakeBluez(), options: BluezTransportOptions = {}) {
   const opened: string[] = [];
@@ -162,16 +162,12 @@ describe('BluezTransport.connect', () => {
     expect(transport.connected).toBe(true);
   });
 
-  it('reports a device without the kettle service', async () => {
+  it('times out GATT discovery without removing the device', async () => {
     const fake = new FakeBluez();
     fake.autoResolve = false;
-    fake.overrides.set('Connect', () => {
-      fake.setProp(DEVICE_PATH, 'org.bluez.Device1', 'Connected', ['b', true]);
-      fake.setProp(DEVICE_PATH, 'org.bluez.Device1', 'ServicesResolved', ['b', true], false);
-      return [];
-    });
-    const { transport } = setup(fake);
-    await expect(transport.connect()).rejects.toThrow(/service 0000fff0-.* not found — is FC:58:FA:0F:C3:26 really a Cosori kettle\?/);
+    const { transport } = setup(fake, { gattTimeoutMs: 30 });
+    await expect(transport.connect()).rejects.toThrow('GATT service discovery timed out');
+    expect(fake.members()).not.toContain('RemoveDevice');
   });
 
   it('retries StartNotify once after NotPermitted', async () => {
@@ -205,6 +201,82 @@ describe('BluezTransport.connect', () => {
     const { transport } = setup(new FakeBluez(), { adapter: ADAPTER_MAC.toLowerCase() });
     await transport.connect();
     expect(transport.connected).toBe(true);
+  });
+});
+
+describe('BluezTransport.connect with incomplete services', () => {
+  function capturingLog() {
+    const lines: string[] = [];
+    const log = {
+      debug: (m: string) => lines.push(`debug: ${m}`),
+      info: (m: string) => lines.push(`info: ${m}`),
+      warn: (m: string) => lines.push(`warn: ${m}`),
+      error: (m: string) => lines.push(`error: ${m}`),
+    };
+    return { log, lines };
+  }
+
+  it('removes the kettle from BlueZ when it resolves no services, and rediscovers it on the next attempt', async () => {
+    const fake = new FakeBluez();
+    fake.gatt = new Map();
+    const { log, lines } = capturingLog();
+    const { transport } = setup(fake, { discoveryTimeoutMs: 3_000, log });
+    await expect(transport.connect()).rejects.toThrow(
+      'service fff0 not found on FC:58:FA:0F:C3:26: BlueZ listed no services; removing it from BlueZ so the next attempt discovers them afresh');
+    const members = fake.members();
+    expect(members.indexOf('Disconnect')).toBeLessThan(members.indexOf('RemoveDevice'));
+    const remove = fake.calls.find((c) => c.member === 'RemoveDevice');
+    expect(remove?.path).toBe('/org/bluez/hci0');
+    expect(remove?.body).toEqual([DEVICE_PATH]);
+    expect(fake.objects.has(DEVICE_PATH)).toBe(false);
+    expect(lines).toContain('debug: Removed FC:58:FA:0F:C3:26 from BlueZ; the next attempt rediscovers its services');
+
+    // The next attempt scans for the kettle again, and this time BlueZ discovers the real services.
+    fake.gatt = kettleGatt();
+    fake.onDiscovery = () => setTimeout(() => fake.objects.set(DEVICE_PATH, kettleDevice()), 20);
+    fake.calls.length = 0;
+    await transport.connect();
+    expect(transport.connected).toBe(true);
+    expect(fake.members()).toContain('StartDiscovery');
+  });
+
+  it('names the services BlueZ did list', async () => {
+    const fake = new FakeBluez();
+    fake.gatt = new Map([...kettleGatt()].filter(([path]) => path.includes('service0020')));
+    const { transport } = setup(fake);
+    await expect(transport.connect()).rejects.toThrow('service fff0 not found on FC:58:FA:0F:C3:26: BlueZ listed only 180a; removing it');
+    expect(fake.members()).toContain('RemoveDevice');
+  });
+
+  it('removes the kettle when a characteristic is missing', async () => {
+    const fake = new FakeBluez();
+    fake.gatt = new Map([...kettleGatt()].filter(([path]) => path !== TX_PATH));
+    const { transport } = setup(fake);
+    await expect(transport.connect()).rejects.toThrow('characteristic fff2 not found on FC:58:FA:0F:C3:26; removing it from BlueZ');
+    expect(fake.members()).toContain('RemoveDevice');
+  });
+
+  it('leaves a paired device in BlueZ', async () => {
+    const fake = new FakeBluez();
+    fake.gatt = new Map();
+    fake.setProp(DEVICE_PATH, 'org.bluez.Device1', 'Paired', ['b', true], false);
+    const { transport } = setup(fake);
+    await expect(transport.connect()).rejects.toThrow(/^service fff0 not found on FC:58:FA:0F:C3:26: BlueZ listed no services$/);
+    expect(fake.members()).not.toContain('RemoveDevice');
+    expect(fake.objects.has(DEVICE_PATH)).toBe(true);
+  });
+
+  it('warns and still reports the connect failure when RemoveDevice fails', async () => {
+    const fake = new FakeBluez();
+    fake.gatt = new Map();
+    fake.overrides.set('RemoveDevice', () => {
+      throw new DbusError('org.bluez.Error.Failed', 'busy');
+    });
+    const { log, lines } = capturingLog();
+    const { transport } = setup(fake, { log });
+    await expect(transport.connect()).rejects.toThrow('BlueZ listed no services');
+    expect(lines).toContain('warn: Could not remove FC:58:FA:0F:C3:26 from BlueZ (org.bluez.Error.Failed: busy); '
+      + 'the next attempt may see the same incomplete services');
   });
 });
 

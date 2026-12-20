@@ -4,6 +4,10 @@ All notable changes to this plugin. Versions follow [semver](https://semver.org)
 
 ## Unreleased
 
+### Changes
+
+- **The plugin recovers by itself when Bluetooth connects to the kettle but sees none of its services.** After a connection that dropped partway through, BlueZ (the Linux Bluetooth service) could keep reporting the kettle with no services at all. Every retry then failed with `service … not found — is … really a Cosori kettle?` for hours, until the kettle was used. Now the plugin has BlueZ forget the kettle and discover it afresh on the next try. The log says which services BlueZ did list, for example `service fff0 not found on FC:58:…: BlueZ listed no services; removing it from BlueZ so the next attempt discovers them afresh`.
+
 ## 0.3.0-beta.2 (2026-09-26)
 
 Published under the `next` dist-tag.
