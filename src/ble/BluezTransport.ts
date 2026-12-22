@@ -16,7 +16,7 @@ import { type Logger, silentLogger } from '../util/log.js';
 import {
   ADAPTER_IFACE, type AdapterInfo, type AdapterSelection, adapterSource, BLUEZ, type BluezAdapter, type CharacteristicInfo, DEVICE_IFACE,
   describeAdapters, devicePath, devicesFrom, findCharacteristic, findServicePath, formatAdapters, GATT_CHAR_IFACE, type ManagedObjects,
-  OBJECT_MANAGER_IFACE, parseManagedObjects, propertiesFrom, PROPERTIES_IFACE, resolveDbusAddress, selectAdapter,
+  OBJECT_MANAGER_IFACE, parseManagedObjects, propertiesFrom, PROPERTIES_IFACE, resolveDbusAddress, selectAdapter, serviceUuids, shortUuid,
 } from './bluez.js';
 import { type Bus, type BusFactory, type DbusValue, openBus, unwrap, variant } from './dbus.js';
 import type { DeviceInfo, KettleTransport } from './Transport.js';
@@ -117,6 +117,24 @@ function changedProperties(body: DbusValue[], iface: string): Record<string, unk
 
 function propertiesChanged(path: string) {
   return { sender: BLUEZ, path, interface: PROPERTIES_IFACE, member: 'PropertiesChanged' };
+}
+
+/**
+ * BlueZ said GATT discovery was done, but the kettle's service or one of its characteristics is missing.
+ * Seen on a real kettle after a discovery the link cut short: every later attempt connected and resolved
+ * no services at all, for hours. connect() then removes the device from BlueZ, which drops BlueZ's copy of
+ * its GATT database, so the next attempt scans and discovers the services afresh.
+ */
+class IncompleteGattError extends Error {
+  constructor(message: string, readonly forget: boolean) {
+    super(message);
+    this.name = 'IncompleteGattError';
+  }
+}
+
+function listedServices(objects: ManagedObjects, path: string): string {
+  const uuids = serviceUuids(objects, path).map(shortUuid);
+  return uuids.length ? `BlueZ listed only ${uuids.join(', ')}` : 'BlueZ listed no services';
 }
 
 export class BluezTransport extends EventEmitter implements KettleTransport {
@@ -239,14 +257,17 @@ export class BluezTransport extends EventEmitter implements KettleTransport {
       await this.waitServicesResolved(bus, path, this.options.gattTimeoutMs ?? 30_000);
       const objects = await managedObjects(bus);
       this.failIfLost('GATT service discovery');
+      // Removing a paired device would also delete its bond, so leave one alone (the plugin never pairs).
+      const forget = objects.get(path)?.get(DEVICE_IFACE)?.Paired !== true;
+      const then = forget ? '; removing it from BlueZ so the next attempt discovers them afresh' : '';
       const servicePath = findServicePath(objects, path, SERVICE_UUID);
       if (!servicePath) {
-        throw new Error(`service ${SERVICE_UUID} not found — is ${this.mac} really a Cosori kettle?`);
+        throw new IncompleteGattError(`service ${shortUuid(SERVICE_UUID)} not found on ${this.mac}: ${listedServices(objects, path)}${then}`, forget);
       }
       const rx = findCharacteristic(objects, servicePath, RX_CHAR_UUID);
       const tx = findCharacteristic(objects, servicePath, TX_CHAR_UUID);
       if (!rx || !tx) {
-        throw new Error(`characteristic ${rx ? TX_CHAR_UUID : RX_CHAR_UUID} not found on ${this.mac}`);
+        throw new IncompleteGattError(`characteristic ${shortUuid(rx ? TX_CHAR_UUID : RX_CHAR_UUID)} not found on ${this.mac}${then}`, forget);
       }
       this.tx = tx;
       this.resolvedWriteType = this.pickWriteType(tx.flags);
@@ -257,9 +278,22 @@ export class BluezTransport extends EventEmitter implements KettleTransport {
     } catch (err) {
       // Disconnect also cancels a Connect that BlueZ is still attempting.
       await this.cleanup(true);
+      if (err instanceof IncompleteGattError && err.forget) {
+        await this.forgetDevice(bus, adapter, path);
+      }
       throw err;
     } finally {
       this.connecting = false;
+    }
+  }
+
+  /** Remove the kettle from BlueZ, and with it BlueZ's cached GATT database. The next connect() scans for it again. */
+  private async forgetDevice(bus: Bus, adapter: BluezAdapter, path: string): Promise<void> {
+    try {
+      await bluezCall(bus, adapter.path, ADAPTER_IFACE, 'RemoveDevice', CALL_TIMEOUT_MS, 'RemoveDevice', 'o', [path]);
+      this.log.debug(`Removed ${this.mac} from BlueZ; the next attempt rediscovers its services`);
+    } catch (err) {
+      this.log.warn(`Could not remove ${this.mac} from BlueZ (${errorMessage(err)}); the next attempt may see the same incomplete services`);
     }
   }
 

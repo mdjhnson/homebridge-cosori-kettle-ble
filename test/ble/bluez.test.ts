@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  adaptersFrom, devicePath, devicesFrom, findCharacteristic, findServicePath, parseManagedObjects,
+  adaptersFrom, devicePath, devicesFrom, findCharacteristic, findServicePath, parseManagedObjects, serviceUuids, shortUuid,
 } from '../../src/ble/bluez.js';
 import { matchRule, unwrap } from '../../src/ble/dbus.js';
 import { RX_CHAR_UUID, SERVICE_UUID, TX_CHAR_UUID } from '../../src/protocol/constants.js';
@@ -88,6 +88,21 @@ describe('BlueZ tree helpers', () => {
     const objects = managedObjects(kettleTree());
     expect(findServicePath(objects, DEVICE_PATH, SERVICE_UUID.toUpperCase())).toBeDefined();
     expect(findServicePath(objects, `${ADAPTER_PATH}/dev_00_00_00_00_00_00`, SERVICE_UUID)).toBeUndefined();
+  });
+
+  it('lists the service UUIDs under a device, and none for an unknown device', () => {
+    const objects = managedObjects(kettleTree());
+    expect(serviceUuids(objects, DEVICE_PATH)).toEqual([
+      '0000180a-0000-1000-8000-00805f9b34fb', SERVICE_UUID,
+    ]);
+    expect(serviceUuids(objects, `${ADAPTER_PATH}/dev_00_00_00_00_00_00`)).toEqual([]);
+  });
+
+  it('shortens 16-bit SIG UUIDs and leaves others alone', () => {
+    expect(shortUuid(SERVICE_UUID)).toBe('fff0');
+    expect(shortUuid('0000180A-0000-1000-8000-00805F9B34FB')).toBe('180a');
+    expect(shortUuid('6e400001-b5a3-f393-e0a9-e50e24dcca9e')).toBe('6e400001-b5a3-f393-e0a9-e50e24dcca9e');
+    expect(shortUuid('00011234-0000-1000-8000-00805f9b34fb')).toBe('00011234-0000-1000-8000-00805f9b34fb');
   });
 
   it('summarises devices for a scan, with the 0x06D0 manufacturer id', () => {
