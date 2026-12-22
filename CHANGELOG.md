@@ -4,6 +4,8 @@ All notable changes to this plugin. Versions follow [semver](https://semver.org)
 
 ## Unreleased
 
+## 0.3.0-beta.3 (2026-12-22)
+
 ### Changes
 
 - **A clearer warning when the kettle refuses the connection.** When BlueZ reports `le-connection-abort-by-local`, the kettle is advertising but didn't answer the connection, so the old "Is it in range, and is the VeSync app closed?" pointed the wrong way. The warning now says so, suggests keeping the Bluetooth adapter away from Wi-Fi routers and USB 3 drives, and says that starting a heat from the kettle or the VeSync app (then closing the app) has cleared a long stretch of these. `cosori-probe` gives the same hint.
