@@ -6,7 +6,8 @@ All notable changes to this plugin. Versions follow [semver](https://semver.org)
 
 ### Changes
 
-- **The plugin recovers by itself when Bluetooth connects to the kettle but sees none of its services.** After a connection that dropped partway through, BlueZ (the Linux Bluetooth service) could keep reporting the kettle with no services at all. Every retry then failed with `service … not found — is … really a Cosori kettle?` for hours, until the kettle was used. Now the plugin has BlueZ forget the kettle and discover it afresh on the next try. The log says which services BlueZ did list, for example `service fff0 not found on FC:58:…: BlueZ listed no services; removing it from BlueZ so the next attempt discovers them afresh`.
+- **A clearer warning when the kettle refuses the connection.** When BlueZ reports `le-connection-abort-by-local`, the kettle is advertising but didn't answer the connection, so the old "Is it in range, and is the VeSync app closed?" pointed the wrong way. The warning now says so, suggests keeping the Bluetooth adapter away from Wi-Fi routers and USB 3 drives, and says that starting a heat from the kettle or the VeSync app (then closing the app) has cleared a long stretch of these. `cosori-probe` gives the same hint.
+- **When Bluetooth connects to the kettle but sees none of its services, the plugin now has BlueZ forget the kettle and look again.** After a connection that dropped partway through, BlueZ (the Linux Bluetooth service) could keep reporting the kettle with no services at all. Every retry then failed with `service … not found — is … really a Cosori kettle?` for hours, until the kettle was used. Now the plugin has BlueZ forget the kettle and discover it afresh on the next try. The log says which services BlueZ did list, for example `service fff0 not found on FC:58:…: BlueZ listed no services; removing it from BlueZ so the next attempt discovers them afresh`.
 
 ## 0.3.0-beta.2 (2026-09-26)
 
