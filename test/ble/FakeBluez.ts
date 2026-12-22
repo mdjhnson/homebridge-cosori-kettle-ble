@@ -88,6 +88,8 @@ export class FakeBluez implements Bus {
   onDiscovery?: () => void;
   /** Connect sets Connected and then ServicesResolved (via PropertiesChanged). */
   autoResolve = true;
+  /** The GATT objects resolveServices() adds; an empty map mimics BlueZ resolving no services. */
+  gatt: ObjectTree = kettleGatt();
   closed = false;
   private fail: (err: Error) => void = () => undefined;
   private readonly subscriptions = new Set<{ match: SignalMatch; handler: SignalHandler }>();
@@ -207,6 +209,18 @@ export class FakeBluez implements Bus {
       setTimeout(() => this.setProp(msg.path, iface, name, value), 5);
       return [];
     }
+    case 'RemoveDevice': {
+      const [path] = msg.body as [string];
+      if (!this.objects.has(path)) {
+        throw new DbusError('org.bluez.Error.DoesNotExist', 'Does Not Exist');
+      }
+      for (const key of [...this.objects.keys()]) {
+        if (key === path || key.startsWith(`${path}/`)) {
+          this.objects.delete(key);
+        }
+      }
+      return [];
+    }
     case 'ReadValue': {
       const value = this.objects.get(msg.path)?.['org.bluez.GattCharacteristic1']?.Value;
       return roundTrip('ay', [value?.[1] ?? Buffer.alloc(0)]);
@@ -219,7 +233,7 @@ export class FakeBluez implements Bus {
 
   /** BlueZ finished GATT discovery. */
   resolveServices(): void {
-    for (const [path, ifaces] of kettleGatt()) {
+    for (const [path, ifaces] of this.gatt) {
       this.objects.set(path, ifaces);
     }
     this.setProp(DEVICE_PATH, 'org.bluez.Device1', 'ServicesResolved', ['b', true]);

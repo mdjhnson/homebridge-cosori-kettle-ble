@@ -75,6 +75,20 @@ function isLinkFailure(err: unknown): boolean {
   return err instanceof NotConnectedError || err instanceof AckTimeoutError || err instanceof WriteFailedError;
 }
 
+/**
+ * What to suggest when a connect fails. `le-connection-abort-by-local` means BlueZ started the
+ * connection but the kettle never answered in its first connection events (HCI reason 0x3E on the
+ * maintainer's Pi), while it kept advertising: range and the VeSync app are rarely the cause then.
+ */
+export function unreachableHint(err: unknown): string {
+  if (/le-connection-abort/i.test(errorMessage(err))) {
+    return 'The kettle is advertising but did not accept the connection. This is usually Bluetooth interference near the adapter ' +
+      '(keep it away from Wi-Fi routers and USB 3 drives); if it lasts, starting a heat from the kettle or the VeSync app, ' +
+      'then closing the app, has cleared it.';
+  }
+  return 'Is it in range, and is the VeSync app closed?';
+}
+
 /** "4.1 s", "12 min", "2 h 5 min". */
 export function formatDuration(ms: number): string {
   if (ms < 60_000) {
@@ -511,7 +525,7 @@ export class ConnectionManager extends EventEmitter<Events> {
     const n = this.consecutiveConnectFailures;
     const downFor = Date.now() - this.downSince;
     const since = this.everConnected ? ` for ${formatDuration(downFor)}` : '';
-    const message = `Kettle not reachable${since} (${errorMessage(err)}). Is it in range, and is the VeSync app closed? Will keep retrying.`;
+    const message = `Kettle not reachable${since} (${errorMessage(err)}). ${unreachableHint(err)} Will keep retrying.`;
     // Warn on the first failure, then by elapsed time, so a long outage never goes quiet.
     let warn = n === 1;
     while (downFor >= this.downWarningThreshold(this.downWarningsGiven)) {

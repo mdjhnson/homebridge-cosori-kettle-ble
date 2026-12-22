@@ -1,6 +1,12 @@
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { ConnectionManager, type ConnectionManagerOptions, formatDuration, KettleUnavailableError } from '../../src/kettle/ConnectionManager.js';
+import {
+  ConnectionManager,
+  type ConnectionManagerOptions,
+  formatDuration,
+  KettleUnavailableError,
+  unreachableHint,
+} from '../../src/kettle/ConnectionManager.js';
 import { KettleClient } from '../../src/kettle/KettleClient.js';
 import { buildFrame, Cmd, fromHex, parseFrame, parseKey } from '../../src/protocol/index.js';
 import { type Logger, silentLogger } from '../../src/util/log.js';
@@ -497,6 +503,19 @@ describe('ConnectionManager adapter reset', () => {
     await until(() => manager.registrationKeyRejected);
     await new Promise((r) => setTimeout(r, 50));
     expect(fake.resetCount).toBe(0);
+  });
+});
+
+describe('unreachableHint', () => {
+  it('explains a refused connection instead of asking about range', () => {
+    const hint = unreachableHint(new Error('org.bluez.Error.Failed: le-connection-abort-by-local'));
+    expect(hint).toMatch(/advertising but did not accept the connection/);
+    expect(hint).not.toMatch(/in range/);
+  });
+
+  it('keeps the range and VeSync hint for other failures', () => {
+    expect(unreachableHint(new Error('not found while scanning'))).toBe('Is it in range, and is the VeSync app closed?');
+    expect(unreachableHint(new Error('BLE connect timed out'))).toBe('Is it in range, and is the VeSync app closed?');
   });
 });
 

@@ -126,6 +126,26 @@ export function findServicePath(objects: ManagedObjects, deviceObjectPath: strin
   return undefined;
 }
 
+const BASE_UUID_SUFFIX = '-0000-1000-8000-00805f9b34fb';
+
+/** A 16-bit Bluetooth SIG UUID in its short form (e.g. "fff0"); any other UUID as it is. */
+export function shortUuid(uuid: string): string {
+  const lower = uuid.toLowerCase();
+  return lower.startsWith('0000') && lower.endsWith(BASE_UUID_SUFFIX) && lower.length === 36 ? lower.slice(4, 8) : lower;
+}
+
+/** UUIDs of the GATT services BlueZ lists under a device, sorted. */
+export function serviceUuids(objects: ManagedObjects, deviceObjectPath: string): string[] {
+  const uuids: string[] = [];
+  for (const [path, interfaces] of objects) {
+    const uuid = interfaces.get(GATT_SERVICE_IFACE)?.UUID;
+    if (typeof uuid === 'string' && path.startsWith(`${deviceObjectPath}/`)) {
+      uuids.push(uuid.toLowerCase());
+    }
+  }
+  return uuids.sort();
+}
+
 export interface CharacteristicInfo {
   path: string;
   flags: string[];
