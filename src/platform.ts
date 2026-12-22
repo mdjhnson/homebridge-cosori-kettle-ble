@@ -86,6 +86,7 @@ export class CosoriKettlePlatform implements DynamicPlatformPlugin {
       pollIntervalMs: config.pollIntervalSeconds * 1000,
       onDemandPollIntervalMs: config.onDemandPollIntervalSeconds * 1000,
       idleDisconnectMs: config.idleDisconnectSeconds * 1000,
+      adapterResetMs: config.adapterResetMinutes * 60_000,
       log: this.log,
     });
     new KettleAccessory(this.api, this.log, config, accessory, this.manager, created);

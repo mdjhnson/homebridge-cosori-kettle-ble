@@ -38,6 +38,8 @@ export interface KettlePluginConfig {
   registrationKey?: Buffer;
   dbusAddress: string;
   adapter?: string;
+  /** Turn the adapter off and on after the kettle has been unreachable this many minutes (0: never). */
+  adapterResetMinutes: number;
   protocolVersion: 'auto' | 0 | 1;
   temperatureUnit: 'F' | 'C';
   connectionMode: ConnectionMode;
@@ -249,6 +251,7 @@ export function parseConfig(raw: Record<string, unknown>): ParsedConfig {
       registrationKey,
       dbusAddress: typeof raw.dbusAddress === 'string' && raw.dbusAddress.trim() ? raw.dbusAddress.trim() : 'auto',
       adapter,
+      adapterResetMinutes: num(raw.adapterResetMinutes, 'adapterResetMinutes', 0, 0, 1440, warnings),
       protocolVersion,
       temperatureUnit: raw.temperatureUnit === 'C' ? 'C' : 'F',
       connectionMode: mode,

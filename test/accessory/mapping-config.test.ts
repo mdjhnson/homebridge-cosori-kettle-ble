@@ -96,6 +96,14 @@ describe('parseConfig', () => {
     expect(parseConfig({ ...base, accessories: { delayStartSwitch: false }, delayStartMinutes: 25 }).warnings).toEqual([]);
   });
 
+  it('reads adapterResetMinutes, off by default, and warns on a value out of range', () => {
+    expect(parseConfig(base).config!.adapterResetMinutes).toBe(0);
+    expect(parseConfig({ ...base, adapterResetMinutes: 10 }).config!.adapterResetMinutes).toBe(10);
+    const { config, warnings } = parseConfig({ ...base, adapterResetMinutes: -5 });
+    expect(config!.adapterResetMinutes).toBe(0);
+    expect(warnings).toEqual(['adapterResetMinutes must be between 0 and 1440; using 0']);
+  });
+
   it('accepts an adapter MAC (normalised) or hciN name, and warns on anything else', () => {
     expect(parseConfig({ ...base, adapter: ' 00-1a-7d-da-71-13 ' }).config!.adapter).toBe('00:1A:7D:DA:71:13');
     expect(parseConfig({ ...base, adapter: 'HCI1' }).config!.adapter).toBe('hci1');

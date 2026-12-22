@@ -23,6 +23,7 @@ Control a **Cosori Smart Gooseneck Electric Kettle** (0.8 L, Bluetooth — norma
 - [The one-connection limitation](#the-one-connection-limitation)
 - [Troubleshooting](#troubleshooting)
   - [Occasional disconnects](#occasional-disconnects)
+  - [Long outages: the kettle refuses the Pi but not the phone](#long-outages-the-kettle-refuses-the-pi-but-not-the-phone)
 - [Protocol notes](#protocol-notes)
 - [Development](#development)
 - [Credits](#credits)
@@ -246,6 +247,7 @@ Configure the plugin in the Homebridge UI (the form is generated from `config.sc
 | `switches` | empty (the kettle presets) | Temperature switches: a list of `{ "name", "temperature" }`. See [Temperature switches](#temperature-switches) |
 | `dbusAddress` | `auto` | `auto` uses `/run/dbus-host/system_bus_socket` if present (Docker), else the system bus |
 | `adapter` | first adapter | Bluetooth adapter to use: its MAC address (recommended, stable across reboots) or a name like `hci1`. See [Using a USB Bluetooth adapter](#using-a-usb-bluetooth-adapter). With several adapters and no setting, the plugin logs a warning listing them |
+| `adapterResetMinutes` | `0` (never) | Turn the Bluetooth adapter off and on once the kettle has been unreachable this many minutes, and again after each further such period while it stays unreachable. See [Long outages](#long-outages-the-kettle-refuses-the-pi-but-not-the-phone) |
 | `protocolVersion` | `auto` | `auto` detects it from firmware; `0` or `1` forces it |
 | `debug` | `false` | Log every Bluetooth frame |
 
@@ -371,6 +373,23 @@ Reconnected to the kettle after 4.1 s (1 attempt, last connect 1.2 s)
 ```
 
 HomeKit isn't affected by a short drop: it keeps showing the last status, and a command you send during a drop, or that a drop cuts off, runs as soon as the link is back. Only when the kettle has been unreachable for more than 15 s does HomeKit show "No Response" for taps. If drops are frequent or long, use a USB Bluetooth adapter on an extension cable (see [Using a USB Bluetooth adapter](#using-a-usb-bluetooth-adapter)) and keep the Pi on Ethernet or 5 GHz Wi-Fi.
+
+### Long outages: the kettle refuses the Pi but not the phone
+
+On one setup (a TP-Link UB500 USB adapter next to the Wi-Fi router), the plugin sometimes couldn't connect for hours, while the VeSync app connected fine from further away. Every attempt in the log ended with `le-connection-abort-by-local`:
+
+```
+Kettle not reachable for 34 min (org.bluez.Error.Failed: le-connection-abort-by-local). …
+```
+
+Turning the adapter off and on (`bluetoothctl power off`, then `bluetoothctl power on` on the host) ended one such outage: the plugin reconnected about 2 minutes later. To have the plugin do this by itself, set `adapterResetMinutes` (in the plugin settings: *Advanced → Turn the Bluetooth adapter off and on after*), for example to `10`. The log then shows:
+
+```
+Kettle not reachable for 10 min: turning the Bluetooth adapter off and on
+Bluetooth adapter hci0 (58:D8:12:…) is back on; retrying
+```
+
+It repeats at most once per that many minutes while the kettle stays unreachable. Anything else on the host that uses the same adapter loses Bluetooth for a few seconds each time. If the VeSync app can't connect either, the problem is the kettle rather than the adapter: unplug the kettle for 2 minutes.
 
 ## Protocol notes
 

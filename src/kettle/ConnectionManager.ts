@@ -43,6 +43,11 @@ export interface ConnectionManagerOptions {
    * otherwise only log at debug level (default 1, 5, 15 and 30 min, then every hour).
    */
   downWarningsMs?: number[];
+  /**
+   * Turn the Bluetooth adapter off and on once the kettle has been unreachable this long, and again
+   * after each further such period while it stays unreachable. 0 or undefined: never.
+   */
+  adapterResetMs?: number;
   log: Logger;
 }
 
@@ -118,6 +123,8 @@ export class ConnectionManager extends EventEmitter<Events> {
   private downWarningsGiven = 0;
   /** When the link was last lost (or the manager started without a link); 0 while connected. */
   private downSince = Date.now();
+  /** When the adapter was last turned off and on (0: not during this outage). */
+  private lastAdapterResetAt = 0;
   /** Counts successful connects, so a resend can wait for a new link rather than the one that failed. */
   private connectionId = 0;
   private readonly commands = new Mutex();
@@ -420,6 +427,9 @@ export class ConnectionManager extends EventEmitter<Events> {
         this.reconnecting = true;
         this.log.warn('Lost connection to the kettle; reconnecting');
       }
+      if (outcome === 'failed') {
+        await this.maybeResetAdapter();
+      }
       const wait = this.keyRejected ? 300_000 : this.backoff.next();
       this.log.debug(`Next connection attempt in ${Math.round(wait / 1000)} s`);
       if (this.keyRejected) {
@@ -468,6 +478,7 @@ export class ConnectionManager extends EventEmitter<Events> {
     this.everConnected = true;
     this.reconnecting = false;
     this.downWarningsGiven = 0;
+    this.lastAdapterResetAt = 0;
     this.consecutiveConnectFailures = 0;
     this.lastActivityAt = Date.now();
     this.nextPollAt = 0;
@@ -525,6 +536,27 @@ export class ConnectionManager extends EventEmitter<Events> {
       this.log.warn(n === 1 ? message : `${message} [${n} attempts]`);
     } else {
       this.log.debug(message);
+    }
+  }
+
+  /**
+   * With adapterResetMs set: once the kettle has been unreachable that long, and at most once per that
+   * period, turn the Bluetooth adapter off and on, then retry soon rather than after the full backoff.
+   */
+  private async maybeResetAdapter(): Promise<void> {
+    const after = this.options.adapterResetMs ?? 0;
+    const now = Date.now();
+    if (after <= 0 || this.keyRejected || this.stopped || this.unreachableForMs(now) < after || now - this.lastAdapterResetAt < after) {
+      return;
+    }
+    this.lastAdapterResetAt = now;
+    this.log.warn(`Kettle not reachable for ${formatDuration(now - this.downSince)}: turning the Bluetooth adapter off and on`);
+    try {
+      const adapter = await this.client.resetAdapter();
+      this.log.info(`Bluetooth adapter ${adapter} is back on; retrying`);
+      this.backoff.reset();
+    } catch (err) {
+      this.log.warn(`Could not turn the Bluetooth adapter off and on: ${errorMessage(err)}`);
     }
   }
 

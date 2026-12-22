@@ -365,6 +365,67 @@ describe('BluezTransport events', () => {
   });
 });
 
+describe('BluezTransport.resetAdapter', () => {
+  const powered = (fake: FakeBluez) => fake.objects.get('/org/bluez/hci0')?.['org.bluez.Adapter1']?.Powered?.[1];
+  const powerSets = (fake: FakeBluez) => fake.calls.filter((c) => c.member === 'Set').map((c) => [c.path, c.body]);
+
+  it('turns the adapter off, waits, turns it back on, and names it', async () => {
+    const fake = new FakeBluez();
+    const states: unknown[] = [];
+    const { transport } = setup(fake, { adapterOffMs: 20 });
+    const reset = transport.resetAdapter();
+    const watch = setInterval(() => states.push(powered(fake)), 2);
+    await expect(reset).resolves.toBe(`hci0 (${ADAPTER_MAC})`);
+    clearInterval(watch);
+    expect(powerSets(fake)).toEqual([
+      ['/org/bluez/hci0', ['org.bluez.Adapter1', 'Powered', ['b', false]]],
+      ['/org/bluez/hci0', ['org.bluez.Adapter1', 'Powered', ['b', true]]],
+    ]);
+    expect(states).toContain(false);
+    expect(powered(fake)).toBe(true);
+  });
+
+  it('turns the adapter back on even when turning it off fails', async () => {
+    const fake = new FakeBluez();
+    let sets = 0;
+    fake.overrides.set('Set', (msg) => {
+      sets++;
+      if (sets === 1) {
+        throw new DbusError('org.bluez.Error.Busy', 'Operation already in progress');
+      }
+      const [iface, name, value] = msg.body as [string, string, ['b', boolean]];
+      fake.setProp(msg.path, iface, name, value);
+      return [];
+    });
+    const { transport } = setup(fake, { adapterOffMs: 0 });
+    await expect(transport.resetAdapter()).rejects.toThrow('org.bluez.Error.Busy: Operation already in progress');
+    expect(sets).toBe(2);
+    expect(powered(fake)).toBe(true);
+  });
+
+  it('reports an adapter that does not come back on in time', async () => {
+    const fake = new FakeBluez();
+    fake.overrides.set('Set', (msg) => {
+      const [iface, name, value] = msg.body as [string, string, ['b', boolean]];
+      if (value[1] === false) {
+        fake.setProp(msg.path, iface, name, value);
+      }
+      return [];
+    });
+    const { transport } = setup(fake, { adapterOffMs: 0, adapterPowerTimeoutMs: 100 });
+    await expect(transport.resetAdapter()).rejects.toThrow('the adapter did not turn on within 100 ms');
+  });
+
+  it('drops a connection it holds first', async () => {
+    const { fake, transport } = setup(new FakeBluez(), { adapterOffMs: 0 });
+    await transport.connect();
+    await transport.resetAdapter();
+    const members = fake.members();
+    expect(members.indexOf('Disconnect')).toBeLessThan(members.indexOf('Set'));
+    expect(transport.connected).toBe(false);
+  });
+});
+
 describe('BluezTransport.readDeviceInfo', () => {
   it('reads the name and the Device Information strings, trimming NULs', async () => {
     const { transport } = setup();

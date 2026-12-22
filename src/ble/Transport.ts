@@ -28,6 +28,11 @@ export interface KettleTransport extends EventEmitter {
   /** GATT flags of the TX characteristic (e.g. ["write", "write-without-response"]). */
   txFlags(): Promise<string[]>;
   disconnect(): Promise<void>;
+  /**
+   * Turn the Bluetooth adapter off and back on, and return its label (e.g. "hci0 (AA:BB:…)"). Optional:
+   * only transports that own an adapter implement it. Never touches the kettle itself.
+   */
+  resetAdapter?(): Promise<string>;
   /** Release D-Bus resources. The transport cannot be used afterwards. */
   destroy(): Promise<void>;
 }
